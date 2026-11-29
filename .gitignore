@@ -1,0 +1,23 @@
+# Installed packages (recreated by `npm install`)
+node_modules
+
+# Build output (recreated by `npm run build`; GitHub Actions builds its own)
+dist
+
+# TypeScript's incremental-build cache
+tsconfig.tsbuildinfo
+
+# Secrets and credentials: never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+.claude/settings.local.json
+
+# Editor and OS clutter
+.DS_Store
+Thumbs.db

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- viewport-fit=cover lets the page extend under the iPad's rounded corners; the CSS then pads for safe areas. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- Colour of the browser / status bar when installed. -->
+    <meta name="theme-color" content="#1d4ed8" />
+    <!-- Lets iOS open the home-screen app full-screen, without Safari's address bar. -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="q Play" />
+    <!-- iOS ignores the web manifest icons, so it needs its own 180px icon. Vite adds the /q-playground/ prefix. -->
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-180.png" />
+    <title>q Playground</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
