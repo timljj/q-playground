@@ -95,6 +95,7 @@ function formatVectorBody(v: QVector): string {
 
 // How a value looks inside a table cell or dict row: symbols and strings lose their decoration.
 function cellText(v: QValue): string {
+  if (v.tag === 'null') return '::' // inside a container :: is shown, unlike on its own
   if (v.tag === 'atom') return plainAtomText(v.type, v.value)
   if (v.tag === 'vector' && v.type === 'char') return v.items.join('')
   return format(v)
@@ -151,13 +152,16 @@ export function format(v: QValue): string {
     case 'vector':
       return formatVector(v)
     case 'list':
-      return v.items.length === 0 ? '()' : v.items.map(format).join('\n')
+      // a :: inside a list is shown as :: (on its own, :: prints nothing)
+      return v.items.length === 0 ? '()' : v.items.map((item) => (item.tag === 'null' ? '::' : format(item))).join('\n')
     case 'dict':
       return formatDict(v.keys, v.values)
     case 'table':
       return formatTable(v)
     case 'keyed':
       return formatKeyed(v.key, v.value)
+    case 'null':
+      return '' // q prints nothing for ::
     case 'lambda':
       return v.source
     case 'builtin':

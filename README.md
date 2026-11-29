@@ -102,7 +102,8 @@ Then open `http://<your-computer's-local-IP>:5173` in Safari or Chrome on the iP
 ## Syntax notes
 
 - An indented line continues the previous line. Blank lines and comment lines in between are skipped, so `a:1 2` followed by an indented `3` gives `1 2 3`.
-- A multiline lambda needs `;` between its statements. Here the closing `}` may be unindented (real q requires it to be indented).
+- A multiline lambda needs `;` between its statements, and its closing `}` must be indented, as in q. An unindented line starts a new statement, so one inside an open `{`, `(` or `[` reports `'parse`.
+- `::` is the generic null. It prints nothing, and `f[]` passes it to a one-parameter function, so `{count x}[]` is 1. `::` can be stored, put in lists, compared with `~`, passed to functions and used as an index meaning everything (`1 2 3[::]`). Using `::` as a function, and global assignment `a::x`, report `'nyi`.
 - `/` starts a comment. A line holding only `/` starts a block comment, and a line holding only `\` ends it.
 - Outside a block comment, a line holding only `\` ends the script; everything after it is ignored.
 - Write boolean vectors as `101b` (not `1 0 1b`).
@@ -126,7 +127,6 @@ Open the site, tap **Share → Add to Home Screen**. The app then opens full-scr
 - Longs are JavaScript numbers, so they are exact only up to 2^53.
 - Timestamps are stored at millisecond precision and shown padded to nanoseconds.
 - Converge (`f/` with a one-argument function) is not implemented and reports `'nyi`.
-- `f[]` passes an empty list where q passes `::`, so `{count x}[]` is 0 here and 1 in q.
 - `max` and `min` of an empty list return a null; real q returns an infinity.
 
 ## Licence

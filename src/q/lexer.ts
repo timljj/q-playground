@@ -219,6 +219,14 @@ class Lexer {
     if (type === 'close') this.depth = Math.max(0, this.depth - 1)
   }
 
+  // Mark an unindented line that appears while a bracket is still open as an error,
+  // then end the broken statement so the lines after it are read on their own.
+  abandonOpenBrackets(firstChar: string, offset: number, line: number): void {
+    this.push('error', firstChar, offset, line)
+    this.depth = 0
+    this.push('newline', String.fromCharCode(10), offset, line)
+  }
+
   // Lex one logical line (physical lines joined by '\n'). `line` is the 1-based number of its
   // first physical line and `offset` is where it begins in the whole source.
   lexLine(text: string, line: number, offset: number): void {
@@ -345,6 +353,8 @@ export function tokenize(src: string): Token[] {
   const groups = groupLines(source)
 
   groups.forEach(({ text, line, offset }, index) => {
+    // In q an unindented line starts a new statement, so it cannot sit inside an open bracket.
+    if (lexer.depth > 0) lexer.abandonOpenBrackets(text[0], offset, line)
     lexer.lexLine(text, line, offset)
     // a statement break after every logical line except the last, unless a bracket is still open
     if (index < groups.length - 1 && lexer.depth === 0) {

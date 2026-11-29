@@ -235,3 +235,67 @@ describe('smart punctuation from the iPad keyboard', () => {
     expect(q('3—1')).toBe('2')
   })
 })
+
+describe('the generic null ::', () => {
+  it('displays as nothing', () => {
+    expect(q('::')).toBe('')
+  })
+  it('reports a silent result, so the console shows only the echo', () => {
+    expect(runScript('{x}[]', createSession())[0].kind).toBe('silent')
+  })
+  it('is what f[] passes to a one-parameter lambda', () => {
+    expect(q('{count x}[]')).toBe('1')
+    expect(q('{1+1}[]')).toBe('2')
+    expect(q('{x+1}[]')).toBe("'type")
+  })
+  it('matches itself with ~', () => {
+    expect(q('(::)~::')).toBe('1b')
+    expect(q('(::)~1')).toBe('0b')
+  })
+  it('shows as :: inside a general list', () => {
+    expect(q('(1;::)')).toBe('1\n::')
+  })
+  it("reports 'nyi when used as a function", () => {
+    expect(q(':: 1')).toBe("'nyi")
+    expect(q('::[1]')).toBe("'nyi")
+  })
+})
+
+describe('unindented lines inside an open bracket (q needs the closing } indented)', () => {
+  const failures = (src: string) => runScript(src, createSession()).filter((r) => r.kind === 'error')
+
+  it("reports 'parse on the line of the unindented }", () => {
+    const [error] = failures('f:{[a]\n  a+1\n}\nf 2')
+    expect(error.error).toBe("'parse")
+    expect(error.line).toBe(3)
+  })
+  it('reports an unindented line inside an open ( too', () => {
+    expect(failures('a:(1;\n2)')[0].error).toBe("'parse")
+  })
+  it('still accepts an indented closing brace', () => {
+    expect(q('f:{[a]\n  a+1\n  }\nf 2')).toBe('3')
+  })
+  it('still accepts a brace at the end of the last line', () => {
+    expect(q('f:{[a]\n  a+1}\nf 2')).toBe('3')
+  })
+  it('still accepts a statement after the finished function', () => {
+    expect(q('f:{[a]\n  b:a+1;\n  b*2\n  }\nf 2')).toBe('6')
+  })
+})
+
+describe(':: round 3b gaps', () => {
+  it("reports 'nyi for global assignment a::5 and {a::x}", () => {
+    expect(q('a::5')).toBe("'nyi")
+    expect(q('f:{a::x};f 1')).toBe("'nyi")
+  })
+  it('indexing with :: returns the whole thing', () => {
+    expect(q('1 2 3[::]')).toBe('1 2 3')
+    expect(q('d:`a`b!1 2;d[::]')).toBe('a| 1\nb| 2')
+  })
+  it('keeps :: + 1 a type error', () => {
+    expect(q('::+1')).toBe("'type")
+  })
+  it('shows :: as :: in a table cell as well as a dict', () => {
+    expect(q('`a`b!(::;1)')).toBe('a| ::\nb| 1')
+  })
+})

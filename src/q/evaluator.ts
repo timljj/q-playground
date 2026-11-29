@@ -7,7 +7,7 @@ import { assignVariable, lookupVariable, requireVariable, type Scope, type Sessi
 import { isUnsupportedKeyword } from './keywords'
 import { runQsql } from './qsql'
 import {
-  fromItems, isFunction, keyed, list, table,
+  fromItems, isFunction, keyed, list, nil, table,
   type ApplyFn, type BuiltinTable, type QBuiltin, type QLambda, type QValue,
 } from './values'
 
@@ -23,8 +23,8 @@ const isComplete = (args: Args): args is QValue[] => args.every((a) => a !== und
 
 const builtinValue = (name: string): QBuiltin => ({ tag: 'builtin', name })
 
-// What f[] passes to a one-parameter function: an empty list standing in for q's null.
-const NO_ARGUMENT: QValue = list([])
+// What f[] passes to a one-parameter function: the generic null ::, as in q.
+const NO_ARGUMENT: QValue = nil
 
 // ---------- calling functions ----------
 
@@ -40,6 +40,8 @@ export function callFunction(fn: QValue, args: Args, session: Session): QValue {
       return callFunction(fn.fn, fillHoles(fn.args, args), session)
     case 'derived':
       return fn.adverb === '/' ? over(fn.fn, args, apply) : scan(fn.fn, args, apply)
+    case 'null':
+      throw new QError('nyi') // :: as a function (identity, amend) is outside the subset
     default:
       throw new QError('type') // data cannot be called
   }
@@ -54,7 +56,7 @@ function fillHoles(slots: Args, supplied: Args): Args {
 }
 
 function callLambda(fn: QLambda, suppliedArgs: Args, session: Session): QValue {
-  // f[] runs the function (it does not make a projection), passing null for its one parameter.
+  // f[] runs the function (it does not make a projection), passing :: for its one parameter.
   const args = suppliedArgs.length === 0 && fn.params.length === 1 ? [NO_ARGUMENT] : suppliedArgs
   if (args.length > fn.params.length) throw new QError('rank')
   if (args.length < fn.params.length || !isComplete(args)) {
@@ -155,7 +157,7 @@ export function evaluate(node: Node, scope: Scope): QValue {
       rejectUnsupportedVerb(node.fn) // before the arguments run: $[c;t;f] must not recurse forever
       const args = evaluateReversed(node.args, scope)
       const target = evaluate(node.fn, scope)
-      if (isFunction(target)) return callFunction(target, args, scope.session)
+      if (isFunction(target) || target.tag === 'null') return callFunction(target, args, scope.session)
       if (args.length === 0 || !isComplete(args)) throw new QError('nyi')
       return indexInto(target, args) // data followed by an index: x 0, d`a, x[1;2]
     }

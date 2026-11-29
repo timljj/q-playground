@@ -15,6 +15,8 @@ export type QList = { tag: 'list'; items: QValue[] } // general (mixed) list
 export type QDict = { tag: 'dict'; keys: QValue; values: QValue }
 export type QTable = { tag: 'table'; names: string[]; cols: QValue[] } // cols[i] is the column named names[i]
 export type QKeyed = { tag: 'keyed'; key: QTable; value: QTable }
+// The generic null `::` (q type 101): "no value". It is what f[] passes to a function.
+export type QNull = { tag: 'null' }
 export type QLambda = { tag: 'lambda'; params: string[]; body: Node[]; source: string }
 export type QBuiltin = { tag: 'builtin'; name: string }
 export type QProjection = { tag: 'projection'; fn: QValue; args: (QValue | undefined)[] } // undefined = hole still to fill
@@ -22,7 +24,7 @@ export type QDerived = { tag: 'derived'; adverb: '/' | '\\'; fn: QValue } // e.g
 
 export type QValue =
   | QAtom | QVector | QList | QDict | QTable | QKeyed
-  | QLambda | QBuiltin | QProjection | QDerived
+  | QNull | QLambda | QBuiltin | QProjection | QDerived
 
 // Calls any function value with arguments (undefined = a skipped argument).
 // Builtins that need to call user functions (like `each`) receive one of these.
@@ -45,6 +47,9 @@ export const char = (c: string): QAtom => atom('char', c)
 export const date = (days: number): QAtom => atom('date', days) // days since 2000.01.01
 export const time = (ms: number): QAtom => atom('time', ms) // milliseconds since midnight
 export const timestamp = (ms: number): QAtom => atom('timestamp', ms) // milliseconds since 2000.01.01
+
+// The one generic-null value.
+export const nil: QNull = { tag: 'null' }
 
 // ---------- vector / list constructors ----------
 export const vec = (type: QType, items: AtomValue[]): QVector => ({ tag: 'vector', type, items })

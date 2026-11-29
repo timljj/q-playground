@@ -6,7 +6,7 @@ import { presets } from '../../src/presets'
 
 const editor = () => screen.getByRole('textbox', { name: /q script/i }) as HTMLTextAreaElement
 const output = () => screen.getByRole('log')
-const button = (name: string) => screen.getByRole('button', { name })
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
 
 // Replace the editor text the way typing would.
 const setText = (value: string) => fireEvent.change(editor(), { target: { value } })
@@ -240,5 +240,16 @@ describe('accessibility labels', () => {
   it('uses the label "Output" only once', () => {
     render(<App />)
     expect(screen.getAllByLabelText('Output')).toHaveLength(1)
+  })
+})
+
+describe('running a selected multi-line function', () => {
+  it('runs a correctly indented selection', async () => {
+    render(<App />)
+    const script = 'f:{[a]\n  a+1\n  }\nf 2'
+    setText(script)
+    select(0, script.length)
+    await userEvent.click(button(/run selection/i))
+    expect(output()).toHaveTextContent('3')
   })
 })

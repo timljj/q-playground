@@ -33,6 +33,8 @@ function comparison(test: (order: number) => boolean): AtomOp {
 export function matches(x: QValue, y: QValue): boolean {
   if (x.tag !== y.tag) return false
   switch (x.tag) {
+    case 'null':
+      return true // :: matches ::
     case 'atom':
       return x.type === (y as QAtom).type && compareValues(x.value, (y as QAtom).value) === 0
     case 'vector': {

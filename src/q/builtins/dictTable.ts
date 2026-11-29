@@ -85,7 +85,8 @@ function indexTable(t: QTable, idx: QValue): QValue {
 export function indexInto(x: QValue, args: QValue[]): QValue {
   const [first, ...rest] = args
   let result: QValue
-  if (isListLike(x)) result = indexListLike(x, first)
+  if (first.tag === 'null') result = x // x[::] means everything
+  else if (isListLike(x)) result = indexListLike(x, first)
   else if (x.tag === 'dict') result = indexDict(x, first)
   else if (isTable(x)) result = indexTable(x, first)
   else if (x.tag === 'keyed') throw new QError('nyi')

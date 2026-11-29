@@ -37,7 +37,8 @@ export function runScript(src: string, session: Session): RunResult[] {
     try {
       const node = statement.parse()
       const value = evaluate(node, topLevelScope(session))
-      const silent = statement.silent || node.kind === 'assign'
+      // assignments, statements ending in ; and a :: result print nothing
+      const silent = statement.silent || node.kind === 'assign' || value.tag === 'null'
       results.push(silent ? { source, line, kind: 'silent' } : { source, line, kind: 'value', value })
     } catch (e) {
       results.push({ source, line, kind: 'error', error: errorText(e) })

@@ -139,7 +139,7 @@ describe('lexer: statements and lines', () => {
     expect(shape('a:1\n +2').some((s) => s.startsWith('newline'))).toBe(false)
   })
   it('ignores newlines inside brackets', () => {
-    expect(shape('(1;\n2)').some((s) => s.startsWith('newline'))).toBe(false)
+    expect(shape('(1;\n 2)').some((s) => s.startsWith('newline'))).toBe(false)
   })
   it('records 1-based line numbers', () => {
     const toks = lex('a:1\nb:2')

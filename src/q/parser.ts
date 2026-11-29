@@ -1,7 +1,7 @@
 import { QError } from './errors'
 import { normalizeSource, tokenize, type Token } from './lexer'
 import type { ColumnSpec, Node } from './ast'
-import { list } from './values'
+import { list, nil } from './values'
 
 // ---------- program structure ----------
 
@@ -53,7 +53,7 @@ export function parseProgram(src: string): Statement[] {
   const source = normalizeSource(src)
   return splitStatements(tokenize(source)).map(({ tokens, silent }) => ({
     source: source.slice(tokens[0].start, tokens[tokens.length - 1].end),
-    line: tokens[0].line,
+    line: (tokens.find((t) => t.type === 'error') ?? tokens[0]).line, // a bad token's line is where the error is
     silent,
     parse: () => new Parser(tokens, source).parseWhole(),
   }))
@@ -112,9 +112,12 @@ class Parser {
   // The heart of the right-to-left rule: take one term, then decide what the rest means.
   private parseExpression(): Node {
     const first = this.parseTerm()
-    if (first.kind === 'name' && isAt(this.peek(), 'colon')) {
+    if (first.kind === 'name' && isAt(this.peek(), 'colon') && !this.atDoubleColon()) {
       this.next()
       return { kind: 'assign', name: first.name, value: this.parseExpression() }
+    }
+    if (first.kind === 'name' && this.atDoubleColon() && this.touchesPreviousToken()) {
+      throw new QError('nyi') // a::5 is q's global assignment, outside the subset
     }
     if (this.atExpressionEnd()) return first // nothing follows: just the term itself
     if (first.kind === 'verb' || first.kind === 'adverb') {
@@ -126,6 +129,17 @@ class Parser {
     }
     // Two nouns side by side: apply the left to the right (indexing or function call).
     return { kind: 'apply', fn: first, args: [this.parseExpression()] }
+  }
+
+  // Whether the next two tokens are touching colons, which together are :: rather than an assignment.
+  private atDoubleColon(): boolean {
+    const [first, second] = [this.tokens[this.pos], this.tokens[this.pos + 1]]
+    return isAt(first, 'colon') && second !== undefined && isAt(second, 'colon') && second.start === first.end
+  }
+
+  // Whether the next token touches the one before it, as in `a::5` (but not in `count ::`).
+  private touchesPreviousToken(): boolean {
+    return this.pos > 0 && this.tokens[this.pos - 1].end === this.tokens[this.pos].start
   }
 
   private nextIsInfixVerb(): boolean {
@@ -184,6 +198,8 @@ class Parser {
       case 'verb':
         this.next()
         return { kind: 'verb', op: token.text }
+      case 'colon':
+        return this.parseGenericNull()
       case 'name':
         if (QSQL_KEYWORDS.includes(token.text)) return this.parseQsql()
         this.next()
@@ -195,6 +211,14 @@ class Parser {
       default:
         return fail()
     }
+  }
+
+  // `::` is two colon tokens touching each other; together they are the generic null.
+  private parseGenericNull(): Node {
+    const first = this.next() // the first :
+    const second = this.next()
+    if (!isAt(second, 'colon') || second.start !== first.end) fail() // a lone : is not a value
+    return { kind: 'literal', value: nil }
   }
 
   // ( ... ) is a grouped expression, a list (a;b;c), the empty list, or a table literal.
