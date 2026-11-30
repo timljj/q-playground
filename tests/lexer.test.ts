@@ -48,7 +48,7 @@ describe('lexer: literals', () => {
   it('lexes dates, times and timestamps', () => {
     expect(lex('2024.01.15')[0].value).toEqual(date(8780))
     expect(lex('09:30:00.000')[0].value).toEqual(time(34200000))
-    expect(lex('2024.01.15D09:30:00.000000000')[0].value).toEqual(timestamp(8780 * 86400000 + 34200000))
+    expect(lex('2024.01.15D09:30:00.000000000')[0].value).toEqual(timestamp((8780n * 86400000n + 34200000n) * 1000000n))
   })
   it('lexes null literals', () => {
     expect(lex('0N')[0].value).toEqual(long(NaN))
@@ -158,6 +158,6 @@ describe('lexer: iPad smart punctuation', () => {
     expect(shape('3–1')).toEqual(shape('3-1'))
   })
   it('turns curly single quotes back into straight ones', () => {
-    expect(normalizeSource('‘a’')).toBe("'a'")
+    expect(normalizeSource('‘1’')).toBe("'1'")
   })
 })

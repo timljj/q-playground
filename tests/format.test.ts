@@ -25,7 +25,7 @@ describe('format atoms', () => {
   it('formats temporal atoms', () => {
     expect(format(date(8781))).toBe('2024.01.16')
     expect(format(time(34200000))).toBe('09:30:00.000')
-    expect(format(timestamp(8781 * 86400000 + 34200000))).toBe('2024.01.16D09:30:00.000000000')
+    expect(format(timestamp((8781n * 86400000n + 34200000n) * 1000000n))).toBe('2024.01.16D09:30:00.000000000')
   })
 })
 

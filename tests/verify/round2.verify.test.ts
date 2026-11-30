@@ -34,7 +34,7 @@ describe('vector notation with a leading-dot float (code.kx.com/q/basics/syntax/
 describe("an unsupported verb used infix reports 'nyi before its arguments run", () => {
   // The $[...] fix checks the verb first only for bracket calls. For infix use such as x&y
   // both sides are still evaluated first, so a recursive call never stops and gives 'stack.
-  it("reports 'nyi for a recursive function built on &", () => {
-    expect(q('f:{x&f x};f 1')).toBe("'nyi")
+  it("reports 'stack for a runaway recursion through & (now implemented)", () => {
+    expect(q('f:{x&f x};f 1')).toBe("'stack")
   })
 })

@@ -1,11 +1,17 @@
 import type { Node } from './ast'
+import type { Session } from './environment'
+import { isNullValue, nullValueOf } from './types/info'
 
 // The scalar types of the subset. Booleans are stored as 0/1 numbers.
-export type QType = 'boolean' | 'long' | 'float' | 'char' | 'symbol' | 'date' | 'time' | 'timestamp'
+export type QType =
+  | 'boolean' | 'byte' | 'short' | 'int' | 'long' | 'real' | 'float'
+  | 'char' | 'symbol'
+  | 'timestamp' | 'month' | 'date' | 'timespan' | 'minute' | 'second' | 'time'
 
-// What one scalar can hold at runtime: numbers for numeric/temporal types,
-// strings for char and symbol. Null longs/floats/temporals are NaN, null symbol is ''.
-export type AtomValue = number | string
+// What one scalar can hold at runtime: numbers for numeric types and the coarser temporal types,
+// strings for char and symbol, and BigInt nanosecond counts for timestamp and timespan.
+// Nulls are NaN (numbers), the empty symbol, a space (char) or the smallest BigInt (see types/info.ts).
+export type AtomValue = number | string | bigint
 
 // QValue is a "discriminated union": every variant has a `tag` string, and
 // checking `v.tag === 'atom'` lets TypeScript know which fields exist.
@@ -20,7 +26,9 @@ export type QNull = { tag: 'null' }
 export type QLambda = { tag: 'lambda'; params: string[]; body: Node[]; source: string }
 export type QBuiltin = { tag: 'builtin'; name: string }
 export type QProjection = { tag: 'projection'; fn: QValue; args: (QValue | undefined)[] } // undefined = hole still to fill
-export type QDerived = { tag: 'derived'; adverb: '/' | '\\'; fn: QValue } // e.g. +/ or {x+y}\
+// The adverbs: over, scan, each, each-right, each-left and each-prior.
+export type Adverb = '/' | '\\' | "'" | '/:' | '\\:' | "':"
+export type QDerived = { tag: 'derived'; adverb: Adverb; fn: QValue } // e.g. +/ or {x+y}\
 
 export type QValue =
   | QAtom | QVector | QList | QDict | QTable | QKeyed
@@ -31,9 +39,12 @@ export type QValue =
 export type ApplyFn = (fn: QValue, args: (QValue | undefined)[]) => QValue
 
 // How a built-in verb or keyword behaves with one argument (monad) or two (dyad).
+// `session` is only used by the few builtins that look up or change a variable by its name (xkey, keys).
 export interface BuiltinDef {
-  monad?: (x: QValue, apply: ApplyFn) => QValue
-  dyad?: (x: QValue, y: QValue, apply: ApplyFn) => QValue
+  monad?: (x: QValue, apply: ApplyFn, session: Session) => QValue
+  dyad?: (x: QValue, y: QValue, apply: ApplyFn, session: Session) => QValue
+  // three or four arguments, as in @[x;i;f] (only a few functions take these)
+  variadic?: (args: QValue[], apply: ApplyFn) => QValue
 }
 export type BuiltinTable = Record<string, BuiltinDef>
 
@@ -46,7 +57,11 @@ export const sym = (s: string): QAtom => atom('symbol', s)
 export const char = (c: string): QAtom => atom('char', c)
 export const date = (days: number): QAtom => atom('date', days) // days since 2000.01.01
 export const time = (ms: number): QAtom => atom('time', ms) // milliseconds since midnight
-export const timestamp = (ms: number): QAtom => atom('timestamp', ms) // milliseconds since 2000.01.01
+export const timestamp = (ns: bigint): QAtom => atom('timestamp', ns) // nanoseconds since 2000.01.01
+export const timespan = (ns: bigint): QAtom => atom('timespan', ns) // a length of time in nanoseconds
+export const short = (n: number): QAtom => atom('short', n)
+export const int = (n: number): QAtom => atom('int', n)
+export const real = (n: number): QAtom => atom('real', n)
 
 // The one generic-null value.
 export const nil: QNull = { tag: 'null' }
@@ -72,6 +87,8 @@ export const keyed = (key: QTable, value: QTable): QKeyed => ({ tag: 'keyed', ke
 export const isAtom = (v: QValue): v is QAtom => v.tag === 'atom'
 export const isVector = (v: QValue): v is QVector => v.tag === 'vector'
 export const isList = (v: QValue): v is QList => v.tag === 'list'
+// A vector or a general list: anything whose items can be walked one by one.
+export const isListLike = (v: QValue): v is QVector | QList => v.tag === 'vector' || v.tag === 'list'
 export const isTable = (v: QValue): v is QTable => v.tag === 'table'
 export const isKeyed = (v: QValue): v is QKeyed => v.tag === 'keyed'
 export const isFunction = (v: QValue): boolean =>
@@ -122,10 +139,8 @@ export function concat(x: QValue, y: QValue): QValue {
   return fromItems(items)
 }
 
+// Whether an atom is the null of its type (NaN, the empty symbol, a space char or the smallest BigInt).
+export const isNullAtom = (a: QAtom): boolean => isNullValue(a.type, a.value)
+
 // The null value of each type (used for out-of-range indexing and empty aggregates).
-export function nullOf(type: QType): QAtom {
-  if (type === 'symbol') return sym('')
-  if (type === 'char') return char(' ')
-  if (type === 'boolean') return bool(false)
-  return atom(type, NaN)
-}
+export const nullOf = (type: QType): QAtom => atom(type, nullValueOf(type))

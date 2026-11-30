@@ -1,14 +1,7 @@
-import { format, toItems, type QKeyed, type QTable, type QValue } from '../q'
+import { cellText, toItems, type QKeyed, type QTable } from '../q'
 
 // Show at most this many rows; a long table would make the page slow and endlessly tall.
 const MAX_ROWS = 100
-
-// The text for one table cell: symbols and strings are shown plain, without the ` or "" decoration.
-function cellText(item: QValue): string {
-  if (item.tag === 'atom' && (item.type === 'symbol' || item.type === 'char')) return String(item.value)
-  if (item.tag === 'vector' && item.type === 'char') return item.items.join('') // a string cell
-  return format(item) // numbers, dates, times and anything nested use the interpreter's own formatting
-}
 
 // A plain table has no key columns; a keyed table splits into key columns and value columns.
 function splitColumns(value: QTable | QKeyed) {

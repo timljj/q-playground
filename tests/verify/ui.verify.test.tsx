@@ -11,11 +11,11 @@ describe('TableView with repeated column names', () => {
   })
 
   it('renders without React duplicate-key warnings', () => {
-    // Here the key column and the value column are both called "size". TableView uses the
+    // Here the key column and the value column are both called "size" (select refuses that, a literal allows it). TableView uses the
     // column name as the React `key`, and React needs keys to be unique among siblings:
     // duplicates make React print a warning and can mix up cells when the table re-renders.
     // Using the column position as the key avoids this whatever the names are.
-    const value = valueOf('select sum size by 100 xbar size from trade')
+    const value = valueOf('([size:100 200] size:1 2)')
     if (!isKeyed(value)) throw new Error('expected a keyed table')
 
     // vi.spyOn replaces console.error with a recorder; mockImplementation keeps the output quiet.

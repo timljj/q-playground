@@ -1,11 +1,11 @@
 import { QError } from '../errors'
 import {
-  atom, concat, count, dict, fromItems, isAtom, isTable, keyed, list, longs, nullOf, syms, table, toItems, vec,
-  type BuiltinTable, type QAtom, type QDict, type QKeyed, type QList, type QTable, type QValue, type QVector,
+  atom, concat, count, dict, fromItems, isAtom, isListLike, isTable, keyed, list, longs, nullOf, syms, table, toItems, vec,
+  type ApplyFn, type AtomValue, type BuiltinTable, type QAtom, type QDict, type QKeyed, type QList, type QTable, type QValue, type QVector,
 } from '../values'
+import type { Session } from '../environment'
 import { atomsEqual } from './compare'
-
-const isListLike = (v: QValue): v is QVector | QList => v.tag === 'vector' || v.tag === 'list'
+import { atomKey } from './keys'
 
 // ---------- tables ----------
 
@@ -16,7 +16,7 @@ export function buildTable(names: string[], cols: QValue[]): QTable {
   const rows = lengths.length === 0 ? 1 : lengths[0]
   if (lengths.some((n) => n !== rows)) throw new QError('length')
   const columns = cols.map((col) => {
-    if (isAtom(col)) return vec(col.type, Array<number | string>(rows).fill(col.value))
+    if (isAtom(col)) return vec(col.type, Array<AtomValue>(rows).fill(col.value))
     if (!isListLike(col)) throw new QError('type')
     return col
   })
@@ -30,7 +30,7 @@ export function selectRows(t: QTable, rows: number[]): QTable {
 }
 
 // Row i of a table as a dict from column name to value.
-function tableRow(t: QTable, i: number): QDict {
+export function tableRow(t: QTable, i: number): QDict {
   return dict(syms(t.names), fromItems(t.cols.map((col) => indexInto(col, [atom('long', i)]))))
 }
 
@@ -81,15 +81,103 @@ function indexTable(t: QTable, idx: QValue): QValue {
   return isAtom(idx) ? tableRow(t, idx.value as number) : selectRows(t, (idx as QVector).items as number[])
 }
 
+// ---------- keyed tables ----------
+
+// The text that stands for one row's key atoms: equal keys (compared by value) give equal text.
+const keyText = (keyAtoms: QValue[]): string => keyAtoms.map((a) => atomKey(a as QAtom)).join('')
+
+// For each keyed table, a map from key text to the first row with that key. It is built once per table
+// (the WeakMap forgets it when the table is no longer used), so each lookup is one Map read, not a scan.
+const rowIndexes = new WeakMap<QKeyed, Map<string, number>>()
+function rowIndexOf(k: QKeyed): Map<string, number> {
+  const cached = rowIndexes.get(k)
+  if (cached) return cached
+  const columns = k.key.cols.map(toItems)
+  const index = new Map<string, number>()
+  for (let row = count(k.key) - 1; row >= 0; row--) index.set(keyText(columns.map((column) => column[row])), row) // going backwards leaves the first row
+  rowIndexes.set(k, index)
+  return index
+}
+
+// The row of a keyed table whose key columns equal the given atoms (one per key column); -1 when there is none.
+function findKeyRow(k: QKeyed, keyAtoms: QValue[]): number {
+  if (!keyAtoms.every(isAtom)) throw new QError('type')
+  return rowIndexOf(k).get(keyText(keyAtoms)) ?? -1
+}
+
+// The key atoms of each lookup that one argument stands for: an atom or a list of atoms for a single key
+// column, a list holding one atom per key column for several, or a table of keys (one lookup per row).
+function lookupKeys(k: QKeyed, arg: QValue): { keys: QValue[][]; many: boolean } {
+  const columns = k.key.names.length
+  if (isTable(arg)) {
+    if (arg.cols.length !== columns) throw new QError('length')
+    return { keys: Array.from({ length: count(arg) }, (_, row) => arg.cols.map((col) => toItems(col)[row])), many: true }
+  }
+  if (columns > 1) {
+    if (!isListLike(arg) || count(arg) !== columns) throw new QError('length')
+    return { keys: [toItems(arg)], many: false }
+  }
+  return isAtom(arg) ? { keys: [[arg]], many: false } : { keys: toItems(arg).map((item) => [item]), many: true }
+}
+
+// kt[k] is the value row for the key (a dictionary; nulls when the key is missing), and for several keys
+// or a table of keys the table of value rows. With several key columns the keys may be separate arguments.
+function indexKeyed(k: QKeyed, args: QValue[]): QValue {
+  const columns = k.key.names.length
+  const used = columns > 1 && args.length >= columns ? columns : 1
+  const arg = used > 1 ? fromItems(args.slice(0, used)) : args[0]
+  const { keys, many } = lookupKeys(k, arg)
+  const rows = keys.map((keyAtoms) => findKeyRow(k, keyAtoms))
+  const found = many ? selectRows(k.value, rows) : tableRow(k.value, rows[0]) // a row of -1 gives nulls
+  return used < args.length ? indexInto(found, args.slice(used)) : found
+}
+
+const isSymbolList = (x: QValue): x is QAtom | QVector =>
+  (x.tag === 'atom' || x.tag === 'vector') && x.type === 'symbol'
+
+// x xkey t makes the named columns the key of t (a symbol, or a list of symbols).
+// When t is given as a symbol naming a table variable, that variable is changed and the name is returned.
+function xkey(x: QValue, y: QValue, _apply: ApplyFn, session: Session): QValue {
+  if (isAtom(y) && y.type === 'symbol') {
+    const name = y.value as string
+    session.globals.set(name, keyColumns(x, variableNamed(session, name)))
+    return y
+  }
+  return keyColumns(x, y)
+}
+
+// The value of the session variable called `name` ('name error when it does not exist).
+export function variableNamed(session: Session, name: string): QValue {
+  const value = session.globals.get(name)
+  if (value === undefined) throw new QError(name)
+  return value
+}
+
+// The table y with the columns named by x as its key.
+function keyColumns(x: QValue, y: QValue): QValue {
+  if (y.tag !== 'table' && y.tag !== 'keyed') throw new QError('type')
+  const t = y.tag === 'keyed' ? unkey(y) : y
+  if (!isSymbolList(x)) throw new QError('type')
+  const names = isAtom(x) ? [x.value as string] : (x.items as string[])
+  if (names.length === 0) return t
+  if (names.some((name) => !t.names.includes(name))) throw new QError('type')
+  const rest = t.names.filter((name) => !names.includes(name))
+  if (rest.length === 0) throw new QError('domain') // like 1!, at least one column must stay a value
+  const pick = (list: string[]): QTable => table(list, list.map((name) => t.cols[t.names.indexOf(name)]))
+  return keyed(pick(names), pick(rest))
+}
+
+// ---------- indexing entry point ----------
+
 // The meaning of `x[a;b]` and `x a` when x is data rather than a function.
 export function indexInto(x: QValue, args: QValue[]): QValue {
+  if (x.tag === 'keyed' && args[0].tag !== 'null') return indexKeyed(x, args)
   const [first, ...rest] = args
   let result: QValue
   if (first.tag === 'null') result = x // x[::] means everything
   else if (isListLike(x)) result = indexListLike(x, first)
   else if (x.tag === 'dict') result = indexDict(x, first)
   else if (isTable(x)) result = indexTable(x, first)
-  else if (x.tag === 'keyed') throw new QError('nyi')
   else throw new QError('type') // atoms cannot be indexed
   return rest.length === 0 ? result : indexInto(result, rest) // x[i;j] means (x i) j
 }
@@ -162,4 +250,5 @@ function appendTables(a: QTable, b: QTable): QTable {
 export const dictTableBuiltins: BuiltinTable = {
   '!': { dyad: makeDict },
   flip: { monad: flip },
+  xkey: { dyad: xkey },
 }

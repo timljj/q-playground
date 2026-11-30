@@ -1,17 +1,17 @@
-import {
-  atom, long, float, bool, sym, char, vec, str, syms, emptyVector,
-  type QAtom, type QType, type QValue,
-} from './values'
+import { char, sym, str, syms, emptyVector, type QValue } from './values'
+import { matchAt, scanNumberVector, startsNumber, type Scanned } from './literals'
+import { FIELD_NAMES } from './temporal/fields'
 
 // The kinds of token the lexer produces.
 export type TokenType =
   | 'literal' // a value written in the source: 5, 1 2 3, `a`b, "text", 2024.01.15
   | 'name' // a variable or keyword
   | 'verb' // an operator: + - * % = < > <= >= <> ~ ! , #
-  | 'adverb' // / or \ directly after a verb or function
+  | 'adverb' // / \ ' /: \: or ': directly after a verb or function
   | 'colon' // : (assignment)
   | 'semi' // ;
   | 'newline' // a statement break at a line end
+  | 'system' // a system command at the start of a line: \t  \ts:5  \v  \l
   | 'open' // ( [ {
   | 'close' // ) ] }
   | 'error' // text that is not valid q
@@ -26,127 +26,51 @@ export interface Token {
   value?: QValue // only for literals
 }
 
-const MS_PER_DAY = 86_400_000
-const Q_EPOCH_MS = Date.UTC(2000, 0, 1)
-
+// The characters that start an adverb: over/scan (/ and \) and each (').
+const ADVERB_CHARS = "/\\'"
 const VERB_CHARS = '+-*%=<>~!,#&|^$?@_.'
 const TWO_CHAR_VERBS = ['<=', '>=', '<>']
+// A name, optionally followed by a dot and a date/time part with no spaces: x  or  time.minute.
+// Any other dot after a name stays the apply operator, as in x.1 or f.g.
+const NAME_RE = new RegExp(`[A-Za-z][A-Za-z0-9_]*(?:\\.(?:${FIELD_NAMES.join('|')})(?![A-Za-z0-9_]))?`, 'y')
+// A system command at the start of a line: \t, \t:5, \ts, \v, or the double \\.
+const SYSTEM_COMMAND_RE = /\\(?:\\|[A-Za-z]+(?::\d+)?)/y
 const isDigit = (c: string | undefined): boolean => c !== undefined && c >= '0' && c <= '9'
 const isLetter = (c: string | undefined): boolean => c !== undefined && /[A-Za-z]/.test(c)
 // A newline counts as blank space too: a logical line may hold several physical lines.
 const isSpace = (c: string | undefined): boolean => c === ' ' || c === '\t' || c === '\n'
 
-// iPad "smart punctuation" turns " into curly quotes and - into long dashes; turn them back.
-// Also unify line endings.
-export function normalizeSource(src: string): string {
-  return src
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
+// Repair iPad "smart punctuation" in a piece of code that lies outside any string literal:
+// a curly single quote stands for ` or ', and a long dash for a minus sign.
+const repairPunctuation = (code: string): string =>
+  code
+    .replace(/‘(?=[A-Za-z])/g, '`') // a left quote right before a letter is meant as a symbol: ‘sym
+    .replace(/[‘’]/g, "'") // any other single curly quote is the each adverb
     .replace(/[—–]/g, '-')
-    .replace(/\r\n?/g, '\n')
-}
 
-// ---------- number-like literals ----------
-
-// Regular expressions with the sticky flag `y` only match exactly at `lastIndex`,
-// which lets us test "does a date start right here?" without slicing the string.
-const TIMESTAMP_RE = /\d{4}\.\d{2}\.\d{2}D\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?/y
-const DATE_RE = /\d{4}\.\d{2}\.\d{2}(?![\d.])/y
-const TIME_RE = /\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?/y
-const BOOLEAN_RE = /[01]+b(?![A-Za-z0-9_])/y
-const LONG_NULL_RE = /0N(?![A-Za-z0-9_])/y
-const FLOAT_NULL_RE = /0n(?![A-Za-z0-9_])/y
-// Digits with an optional fraction (`1.` and `.5` are allowed), an optional exponent
-// (`1e3`, `1.5e-3`) and an optional trailing f.
-const NUMBER_RE = /(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?f?/y
-
-// Run a sticky regex at a position; returns the matched text or undefined.
-function matchAt(re: RegExp, text: string, index: number): string | undefined {
-  re.lastIndex = index
-  return re.exec(text)?.[0]
-}
-
-const daysFromCivil = (y: number, m: number, d: number): number =>
-  (Date.UTC(y, m - 1, d) - Q_EPOCH_MS) / MS_PER_DAY
-
-// "09:30:00.123" -> milliseconds since midnight (fraction padded or cut to 3 digits).
-function parseTimeMs(text: string): number {
-  const [clock, fraction = ''] = text.split('.')
-  const [h, m, s = '0'] = clock.split(':')
-  const ms = Number(fraction.padEnd(3, '0').slice(0, 3))
-  return Number(h) * 3_600_000 + Number(m) * 60_000 + Number(s) * 1000 + ms
-}
-
-const parseDateDays = (text: string): number => {
-  const [y, m, d] = text.split('.').map(Number)
-  return daysFromCivil(y, m, d)
-}
-
-interface Scanned {
-  value: QValue
-  end: number
-}
-
-// Read one number-like literal starting at `index` (a digit, a . before a digit, or a - before either).
-function scanNumber(text: string, index: number): Scanned | null {
-  const negative = text[index] === '-'
-  const start = negative ? index + 1 : index
-  const sign = negative ? -1 : 1
-
-  const timestamp = matchAt(TIMESTAMP_RE, text, start)
-  if (timestamp) {
-    const [datePart, timePart] = timestamp.split('D')
-    const ms = parseDateDays(datePart) * MS_PER_DAY + parseTimeMs(timePart)
-    return { value: atom('timestamp', sign * ms), end: start + timestamp.length }
+// iPad "smart punctuation" turns " into curly quotes, ` into a left single quote and - into long dashes; turn them
+// back, but only outside "..." strings, so the text inside a string stays exactly as typed.
+// Curly double quotes that delimit a string become straight ones. Also unify line endings.
+export function normalizeSource(src: string): string {
+  let result = ''
+  let code = '' // the stretch of code since the last string
+  let closer = '' // the quote that ends the string being read ('' when outside a string)
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]
+    if (closer === '') {
+      if (c === '"' || c === '“') {
+        result += `${repairPunctuation(code)}"` // a curly opening quote becomes a straight one
+        code = ''
+        closer = c === '“' ? '”' : '"' // a string opened with “ ends at ” (or at a straight ")
+      } else code += c
+    } else if (c === '\\' && i + 1 < src.length) {
+      result += c + src[++i] // an escape such as \" keeps its second character and does not end the string
+    } else if (c === '"' || c === closer) {
+      result += '"'
+      closer = ''
+    } else result += c
   }
-  const dateText = matchAt(DATE_RE, text, start)
-  if (dateText) return { value: atom('date', sign * parseDateDays(dateText)), end: start + dateText.length }
-  const timeText = matchAt(TIME_RE, text, start)
-  if (timeText) return { value: atom('time', sign * parseTimeMs(timeText)), end: start + timeText.length }
-
-  const bits = matchAt(BOOLEAN_RE, text, start)
-  if (bits && !negative) {
-    const items = [...bits.slice(0, -1)].map(Number) // drop the trailing b, one 0/1 per digit
-    return { value: items.length === 1 ? bool(items[0]) : vec('boolean', items), end: start + bits.length }
-  }
-  const longNull = matchAt(LONG_NULL_RE, text, start)
-  if (longNull) return { value: long(NaN), end: start + 2 }
-  const floatNull = matchAt(FLOAT_NULL_RE, text, start)
-  if (floatNull) return { value: float(NaN), end: start + 2 }
-
-  const number = matchAt(NUMBER_RE, text, start)
-  if (!number) return null
-  const isFloat = /[.ef]/.test(number) // a fraction, an exponent or a trailing f makes a float
-  const n = sign * parseFloat(number) // parseFloat ignores a trailing f
-  return { value: isFloat ? float(n) : long(n), end: start + number.length }
-}
-
-const JOINABLE: QType[] = ['long', 'float', 'date', 'time', 'timestamp']
-const isNumeric = (t: QType): boolean => t === 'long' || t === 'float'
-const canJoin = (a: QType, b: QType): boolean => a === b || (isNumeric(a) && isNumeric(b))
-
-// Read a number literal, then keep absorbing space-separated numbers of a
-// compatible type so `1 2 3` becomes one vector token.
-function scanNumberVector(text: string, index: number): Scanned | null {
-  const first = scanNumber(text, index)
-  if (!first || first.value.tag !== 'atom' || !JOINABLE.includes(first.value.type)) return first
-
-  const atoms: QAtom[] = [first.value]
-  let end = first.end
-  for (;;) {
-    let next = end
-    while (isSpace(text[next])) next++
-    if (next === end || !startsNumber(text, next)) break // need at least one space, then a number
-    const scanned = scanNumber(text, next)
-    const item = scanned?.value
-    if (!scanned || !item || item.tag !== 'atom' || !canJoin(atoms[0].type, item.type)) break
-    atoms.push(item)
-    end = scanned.end
-  }
-  if (atoms.length === 1) return first
-  const anyFloat = atoms.some((a) => a.type === 'float')
-  const type: QType = anyFloat ? 'float' : atoms[0].type // a float anywhere makes them all float
-  return { value: vec(type, atoms.map((a) => a.value)), end }
+  return (result + repairPunctuation(code)).replace(/\r\n?/g, '\n')
 }
 
 // ---------- strings and symbols ----------
@@ -193,12 +117,6 @@ function scanSymbols(text: string, index: number): Scanned {
 
 // ---------- the tokenizer ----------
 
-// Whether a number literal could start at `i`: a digit or `.5`, either one optionally after a `-`.
-function startsNumber(text: string, i: number): boolean {
-  const at = text[i] === '-' ? i + 1 : i
-  return isDigit(text[at]) || (text[at] === '.' && isDigit(text[at + 1]))
-}
-
 // Whether a `-` here begins a negative literal (as opposed to subtraction).
 function minusStartsNumber(previous: Token | undefined, spaceBefore: boolean): boolean {
   if (spaceBefore || !previous) return true
@@ -230,7 +148,7 @@ class Lexer {
   // Lex one logical line (physical lines joined by '\n'). `line` is the 1-based number of its
   // first physical line and `offset` is where it begins in the whole source.
   lexLine(text: string, line: number, offset: number): void {
-    let i = 0
+    let i = this.lexSystemCommand(text, line, offset)
     let tokenLine = line // the physical line that index `i` is on
     let counted = 0 // how much of `text` we have already scanned for newlines
     while (i < text.length) {
@@ -252,6 +170,15 @@ class Lexer {
     }
   }
 
+  // A line that starts with a backslash and a command name is a system command: one token.
+  // Returns how many characters it used (0 when the line is not a system command).
+  private lexSystemCommand(text: string, line: number, offset: number): number {
+    const command = matchAt(SYSTEM_COMMAND_RE, text, 0)
+    if (command === undefined) return 0
+    this.push('system', command, offset, line)
+    return command.length
+  }
+
   // Lex one token at `i` and return the index just after it.
   private lexToken(text: string, i: number, line: number, offset: number, spaceBefore: boolean): number {
     const c = text[i]
@@ -270,7 +197,7 @@ class Lexer {
       return text.length
     }
     if (isLetter(c)) {
-      const name = matchAt(/[A-Za-z][A-Za-z0-9_]*/y, text, i) as string
+      const name = matchAt(NAME_RE, text, i) as string
       this.push('name', name, at, line)
       return i + name.length
     }
@@ -279,7 +206,7 @@ class Lexer {
       this.push('verb', twoChars, at, line)
       return i + 2
     }
-    return this.lexSymbolChar(c, at, line, i)
+    return this.lexSymbolChar(text, at, line, i)
   }
 
   private pushLiteral(text: string, i: number, scanned: Scanned, line: number, offset: number): number {
@@ -288,12 +215,18 @@ class Lexer {
   }
 
   // Single-character tokens: punctuation, verbs, adverbs, and anything invalid.
-  private lexSymbolChar(c: string, at: number, line: number, i: number): number {
+  private lexSymbolChar(text: string, at: number, line: number, i: number): number {
+    const c = text[i]
     if ('([{'.includes(c)) this.push('open', c, at, line)
     else if (')]}'.includes(c)) this.push('close', c, at, line)
     else if (c === ';') this.push('semi', c, at, line)
     else if (c === ':') this.push('colon', c, at, line)
-    else if (c === '/' || c === '\\') this.push('adverb', c, at, line)
+    else if (ADVERB_CHARS.includes(c)) {
+      // an adverb character followed by a colon is one adverb: /: \: ':
+      const adverb = text[i + 1] === ':' ? c + ':' : c
+      this.push('adverb', adverb, at, line)
+      return i + adverb.length
+    }
     else if (VERB_CHARS.includes(c)) this.push('verb', c, at, line)
     else this.push('error', c, at, line)
     return i + 1

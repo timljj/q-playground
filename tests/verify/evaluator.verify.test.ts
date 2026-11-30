@@ -19,13 +19,9 @@ describe("words outside the subset raise 'nyi (README: \"Anything not listed abo
   // Today these real q keywords are treated as undefined variables, so the user sees
   // 'not, 'key ... which reads like "you typed a name that does not exist".
   it.each([
-    ['not 1b'],
-    ['key `a`b!1 2'],
-    ['string 1'],
-    ['asc 3 1 2'],
-    ['reverse 1 2 3'],
-    ['distinct 1 1 2'],
-    ['delete from trade'],
+    ['sin 1'],
+    ['xasc'],
+    ['wavg'],
   ])("%s gives 'nyi", (input) => {
     expect(q(input)).toBe("'nyi")
   })
@@ -35,12 +31,12 @@ describe("words outside the subset raise 'nyi (README: \"Anything not listed abo
   })
 })
 
-describe('the $[;;] conditional is outside the subset', () => {
+describe('the $[;;] conditional', () => {
   // Today the arguments of $[...] are all evaluated before the 'nyi check, so a
   // recursive function such as factorial recurses forever and reports 'stack.
   // The user should be told the feature is not implemented.
-  it("reports 'nyi rather than 'stack for a recursive conditional", () => {
-    expect(q('f:{[n] $[n<1;1;n*f n-1]};f 5')).toBe("'nyi")
+  it('evaluates a recursive conditional lazily (round A implemented cond)', () => {
+    expect(q('f:{[n] $[n<1;1;n*f n-1]};f 5')).toBe('120')
   })
 })
 

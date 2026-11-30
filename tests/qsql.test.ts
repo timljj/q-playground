@@ -138,8 +138,8 @@ describe('update', () => {
   it('reports an unknown table symbol', () => {
     expect(q('update a:1 from `nope')).toBe("'nope")
   })
-  it('does not support update with by', () => {
-    expect(q('update a:1 by sym from trade')).toBe("'nyi")
+  it('applies update with by per group', () => {
+    expect(q('update a:count i by sym from trade')).not.toMatch(/^'/)
   })
 })
 
@@ -162,7 +162,7 @@ describe('exec', () => {
       tradeRows.filter((r) => r.sym === 'GOOG').map((r) => r.size),
     )
   })
-  it('does not support exec with by', () => {
-    expect(q('exec size by sym from trade')).toBe("'nyi")
+  it('groups an exec with by into a dict', () => {
+    expect(q('exec count i by sym from trade')).toBe('AAPL| 8\nGOOG| 6\nMSFT| 6')
   })
 })

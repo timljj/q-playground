@@ -38,7 +38,10 @@ export function requireVariable(scope: Scope, name: string): QValue {
 }
 
 // Assign inside a lambda creates a local; at top level it creates a global.
-export function assignVariable(scope: Scope, name: string, value: QValue): void {
-  if (scope.locals) scope.locals.set(name, value)
+// `global` (the a::x form) sets the global, even inside a lambda, unless the name is an argument or an
+// existing local of that lambda: then the local is set, as in q.
+export function assignVariable(scope: Scope, name: string, value: QValue, global = false): void {
+  const setsLocal = scope.locals !== null && (!global || scope.locals.has(name))
+  if (scope.locals && setsLocal) scope.locals.set(name, value)
   else scope.session.globals.set(name, value)
 }

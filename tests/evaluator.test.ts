@@ -20,7 +20,7 @@ describe('arithmetic', () => {
     ['1+2.5', '3.5'],
     ['5%2', '2.5'],
     ['4%2', '2f'],
-    ['1b+1b', '2'],
+    ['1b+1b', '2i'],
     ['101b+1', '2 1 2'],
     ['neg 3', '-3'],
     ['neg 1 2', '-1 -2'],
@@ -42,7 +42,7 @@ describe('dates and times in arithmetic', () => {
     ['2024.01.15+1', '2024.01.16'],
     ['1+2024.01.15', '2024.01.16'],
     ['2024.01.16-1', '2024.01.15'],
-    ['2024.01.16-2024.01.15', '1'],
+    ['2024.01.16-2024.01.15', '1i'],
     ['2024.01.15+2024.01.15', "'type"],
     ['2024.01.15*2', "'type"],
   ])
@@ -128,7 +128,7 @@ describe('aggregates', () => {
     ['min 3 1 2', '1'],
     ['max 3 1 2', '3'],
     ['max 1 5 2.5', '5f'],
-    ['min til 0', '0N'],
+    ['min til 0', '0W'],
     ['max 2024.01.15 2024.01.17', '2024.01.17'],
     ['sum 0N 1 2', '3'],
   ])
@@ -149,8 +149,8 @@ describe('adverbs', () => {
     ['+/til 0', '0'],
     ['+/5', '5'],
     ['(+/)1 2 3', '6'],
-    ['{x+1}/5', "'nyi"],
-    ['neg/5', "'nyi"],
+    ['3{x+1}/5', '8'],
+    ['neg/5', '-5'],
   ])
 })
 
@@ -180,7 +180,7 @@ describe('errors', () => {
     ['neg[1;2]', "'rank"],
     ['(1+2', "'parse"],
     ['1+2)', "'parse"],
-    ['1&2', "'nyi"],
+    ['1&2', '1'],
     ['*5', "'nyi"],
     ['“abc”', '"abc"'],
     ['1+2 / a comment', '3'],
@@ -255,9 +255,9 @@ describe('the generic null ::', () => {
   it('shows as :: inside a general list', () => {
     expect(q('(1;::)')).toBe('1\n::')
   })
-  it("reports 'nyi when used as a function", () => {
-    expect(q(':: 1')).toBe("'nyi")
-    expect(q('::[1]')).toBe("'nyi")
+  it('is the identity function when used as a function', () => {
+    expect(q(':: 1')).toBe('1')
+    expect(q('::[1]')).toBe('1')
   })
 })
 
@@ -284,9 +284,9 @@ describe('unindented lines inside an open bracket (q needs the closing } indente
 })
 
 describe(':: round 3b gaps', () => {
-  it("reports 'nyi for global assignment a::5 and {a::x}", () => {
-    expect(q('a::5')).toBe("'nyi")
-    expect(q('f:{a::x};f 1')).toBe("'nyi")
+  it('assigns globally with a::5 and {a::x}', () => {
+    expect(q('a::5;a')).toBe('5')
+    expect(q('f:{a::x};f 1;a')).toBe('1')
   })
   it('indexing with :: returns the whole thing', () => {
     expect(q('1 2 3[::]')).toBe('1 2 3')

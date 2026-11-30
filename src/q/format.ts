@@ -1,60 +1,49 @@
 import { toItems, count, type QAtom, type QTable, type QType, type QValue, type QVector } from './values'
+import { floatText, looksWhole } from './display/number'
+import { specialText } from './display/special'
+import { dateText, minuteText, monthText, secondText, timeText, timespanText, timestampText } from './display/temporal'
 
-const MS_PER_DAY = 86_400_000
-const Q_EPOCH_MS = Date.UTC(2000, 0, 1) // q counts dates from 2000.01.01; Date.UTC gives that moment in ms
+const hex = (n: number): string => n.toString(16).padStart(2, '0') // 15 -> "0f"
 
-const pad2 = (n: number): string => String(n).padStart(2, '0')
+// ---------- one scalar ----------
 
-// ---------- numbers and temporal values ----------
-
-// q shows floats with 7 significant digits; Number(...) drops trailing zeros again.
-function numberText(n: number): string {
-  if (Number.isNaN(n)) return '0n'
-  if (!Number.isFinite(n)) return n > 0 ? '0w' : '-0w'
-  return String(Number(n.toPrecision(7)))
-}
-
-function dateText(days: number): string {
-  if (Number.isNaN(days)) return '0Nd'
-  const iso = new Date(Q_EPOCH_MS + days * MS_PER_DAY).toISOString() // like 2024-01-16T00:00:00.000Z
-  return iso.slice(0, 10).replaceAll('-', '.')
-}
-
-function timeText(ms: number): string {
-  if (Number.isNaN(ms)) return '0Nt'
-  const h = Math.floor(ms / 3_600_000)
-  const m = Math.floor(ms / 60_000) % 60
-  const s = Math.floor(ms / 1000) % 60
-  return `${pad2(h)}:${pad2(m)}:${pad2(s)}.${String(ms % 1000).padStart(3, '0')}`
-}
-
-function timestampText(ms: number): string {
-  if (Number.isNaN(ms)) return '0Np'
-  const days = Math.floor(ms / MS_PER_DAY)
-  const msOfDay = ms - days * MS_PER_DAY
-  // Milliseconds are stored, but q shows nanoseconds, so pad with six zeros.
-  return `${dateText(days)}D${timeText(msOfDay)}000000`
-}
-
-// Text for one scalar without any type decoration such as a backtick or f suffix.
-function plainAtomText(type: QType, value: number | string): string {
+// Text for one scalar without any type decoration such as a backtick or a type suffix.
+// Nulls and infinities appear as in a vector or table cell (0N, 0W); a lone atom adds its letter (0Nh) itself.
+export function plainAtomText(type: QType, value: number | string | bigint, standalone = false): string {
+  const special = specialText(type, value, standalone)
+  if (special !== undefined) return special
   switch (type) {
-    case 'long':
-      return Number.isNaN(value) ? '0N' : String(value)
-    case 'float':
-      return numberText(value as number)
     case 'boolean':
       return `${value}b`
+    case 'byte':
+      return hex(value as number)
+    case 'float':
+    case 'real':
+      return floatText(value as number)
     case 'date':
       return dateText(value as number)
+    case 'month':
+      return monthText(value as number)
+    case 'minute':
+      return minuteText(value as number)
+    case 'second':
+      return secondText(value as number)
     case 'time':
       return timeText(value as number)
     case 'timestamp':
-      return timestampText(value as number)
+      return timestampText(value as bigint)
+    case 'timespan':
+      return timespanText(value as bigint)
     default:
-      return String(value) // char and symbol are already strings
+      return String(value) // long, short, int, char and symbol print as they are
   }
 }
+
+// A float that is a whole number and also prints like one (1e8 prints as 1e+08, so it gets no f).
+const isWholeFloat = (text: string, value: number): boolean => Number.isInteger(value) && looksWhole(text)
+
+// The letter that follows a vector or atom of these types: 1h, 1 2 3i, 1.5e.
+const SUFFIXES: Partial<Record<QType, string>> = { short: 'h', int: 'i', real: 'e' }
 
 const quote = (chars: string): string =>
   `"${chars.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('\n', '\\n').replaceAll('\t', '\\t')}"`
@@ -64,8 +53,11 @@ const quote = (chars: string): string =>
 function formatAtom(a: QAtom): string {
   if (a.type === 'symbol') return `\`${a.value}`
   if (a.type === 'char') return quote(String(a.value))
-  if (a.type === 'float' && Number.isInteger(a.value)) return `${a.value}f` // whole floats keep an f so they differ from longs
-  return plainAtomText(a.type, a.value)
+  const text = plainAtomText(a.type, a.value, true)
+  if (a.type === 'byte') return `0x${text}`
+  if (a.type === 'float' && isWholeFloat(text, a.value as number)) return `${text}f` // whole floats keep an f so they differ from longs
+  if (a.type in SUFFIXES && /^-?[\d.]+(e[+-]\d+)?$/.test(text)) return `${text}${SUFFIXES[a.type]}` // 5h, 7i, 1.5e
+  return text // everything else, including nulls such as 0Nh, already shows its type
 }
 
 function formatVector(v: QVector): string {
@@ -75,26 +67,36 @@ function formatVector(v: QVector): string {
 }
 
 function formatVectorBody(v: QVector): string {
+  const texts = v.items.map((item) => plainAtomText(v.type, item))
   switch (v.type) {
     case 'boolean':
       return `${v.items.join('')}b` // 101b
+    case 'byte':
+      return `0x${texts.join('')}` // 0x0102
     case 'char':
       return quote(v.items.join(''))
     case 'symbol':
       return v.items.map((s) => `\`${s}`).join('')
     case 'float': {
-      const allWhole = v.items.every((n) => Number.isInteger(n))
-      return v.items.map((n) => numberText(n as number)).join(' ') + (allWhole ? 'f' : '')
+      // The f goes on only when every item is a whole number or an infinity; a null (0n) keeps it off: 1 2 0n.
+      const isWhole = (text: string, i: number): boolean =>
+        isWholeFloat(text, v.items[i] as number) || ['0w', '-0w'].includes(text)
+      return texts.join(' ') + (texts.every(isWhole) && texts.some((t, i) => isWholeFloat(t, v.items[i] as number)) ? 'f' : '')
     }
+    case 'short':
+    case 'int':
+    case 'real':
+      return texts.join(' ') + SUFFIXES[v.type] // the suffix goes once at the end: 1 2 3h
     default:
-      return v.items.map((item) => plainAtomText(v.type, item)).join(' ')
+      return texts.join(' ')
   }
 }
 
 // ---------- tables and dicts ----------
 
-// How a value looks inside a table cell or dict row: symbols and strings lose their decoration.
-function cellText(v: QValue): string {
+// How a value looks inside a table cell or dict row: symbols and strings lose their decoration,
+// and numbers lose their type suffix (the table view in the UI uses this too).
+export function cellText(v: QValue): string {
   if (v.tag === 'null') return '::' // inside a container :: is shown, unlike on its own
   if (v.tag === 'atom') return plainAtomText(v.type, v.value)
   if (v.tag === 'vector' && v.type === 'char') return v.items.join('')
@@ -135,11 +137,54 @@ function formatKeyed(key: QTable, value: QTable): string {
   return keyLines.map((keyLine, i) => `${keyLine}| ${valueLines[i] ?? ''}`.trimEnd()).join('\n')
 }
 
+// A dictionary whose keys are a table (table!list) prints one row per key: the key columns, a `|`, then the value.
+function formatTableKeyedDict(keys: QTable, values: QValue): string {
+  const keyLines = gridLines(keys) // header, rule, then one line per key row
+  const valueTexts = toItems(values).map(cellText)
+  const ruleWidth = Math.max(1, ...valueTexts.map((text) => text.length))
+  const lines = [
+    `${keyLines[0]}|`,
+    `${keyLines[1]}| ${'-'.repeat(ruleWidth)}`,
+    ...valueTexts.map((text, i) => `${keyLines[i + 2]}| ${text}`),
+  ]
+  return lines.map((line) => line.trimEnd()).join('\n')
+}
+
 function formatDict(keys: QValue, values: QValue): string {
+  if (keys.tag === 'table') return formatTableKeyedDict(keys, values)
   const keyTexts = toItems(keys).map(cellText)
   const valueTexts = toItems(values).map(cellText)
   const width = Math.max(0, ...keyTexts.map((k) => k.length))
   return keyTexts.map((k, i) => `${padEnd(k, width)}| ${valueTexts[i]}`).join('\n')
+}
+
+// ---------- general lists ----------
+
+const isSymbolVector = (v: QValue): v is QVector => v.tag === 'vector' && v.type === 'symbol'
+const isString = (v: QValue): boolean => v.tag === 'vector' && v.type === 'char'
+
+// A list of symbol vectors (such as 2 4#`a`b) prints one row per vector, names without backticks,
+// each column padded to its widest name so the rows line up.
+function formatSymbolRows(rows: QVector[]): string {
+  const columns = Math.max(...rows.map((row) => row.items.length))
+  const widths = Array.from({ length: columns }, (_, c) => Math.max(...rows.map((row) => String(row.items[c] ?? '').length)))
+  const line = (row: QVector): string => row.items.map((name, c) => String(name).padEnd(widths[c])).join(' ')
+  return rows.map((row) => line(row).trimEnd()).join('\n')
+}
+
+// One item of a list: a list of strings sits on a single line ("ab" "cd"), anything else prints as it normally does.
+function formatListItem(item: QValue): string {
+  if (item.tag === 'null') return '::'
+  const isRowOfStrings = item.tag === 'list' && item.items.length > 0 && item.items.every(isString)
+  return isRowOfStrings ? item.items.map(format).join(' ') : format(item)
+}
+
+// A general list prints one item per line. A one-item list starts with a comma, as one-item vectors do (,1 2).
+function formatList(items: QValue[]): string {
+  if (items.length === 0) return '()'
+  if (items.length === 1) return `,${formatListItem(items[0])}`
+  if (items.every(isSymbolVector)) return formatSymbolRows(items)
+  return items.map(formatListItem).join('\n')
 }
 
 // ---------- public entry ----------
@@ -152,8 +197,7 @@ export function format(v: QValue): string {
     case 'vector':
       return formatVector(v)
     case 'list':
-      // a :: inside a list is shown as :: (on its own, :: prints nothing)
-      return v.items.length === 0 ? '()' : v.items.map((item) => (item.tag === 'null' ? '::' : format(item))).join('\n')
+      return formatList(v.items)
     case 'dict':
       return formatDict(v.keys, v.values)
     case 'table':

@@ -200,8 +200,9 @@ describe('parser: errors', () => {
     expect(parseError('f[1;2')).toBe('parse')
     expect(parseError('{x+1')).toBe('parse')
   })
-  it('reports a dangling verb as a parse error', () => {
-    expect(parseError('1+')).toBe('parse')
+  it('reports a dangling verb inside an open bracket as a parse error', () => {
+    // a verb with nothing on its right is a projection in q (1+ waits for its right argument), so only unclosed brackets fail
+    expect(parseError('(1+')).toBe('parse')
   })
   it('reports bad tokens as parse errors', () => {
     expect(parseError('1 § 2')).toBe('parse')

@@ -21,3 +21,13 @@ credentials*.json
 # Editor and OS clutter
 .DS_Store
 Thumbs.db
+
+# Local agent handoff notes: never commit (user rule)
+handoff/
+
+# Plan and progress docs stay local (user rule)
+PLAN.md
+PROGRESS.md
+**/PLAN.md
+**/PROGRESS.md
+docs/PLAN.md

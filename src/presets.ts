@@ -86,4 +86,46 @@ select hi:max ask, lo:min bid by sym from quote
 exec avg bid from quote
 `,
   },
+  {
+    id: 'qsql-more',
+    name: 'q-SQL: by, bars & delete',
+    code: `/ five-minute bars: time.minute pulls the minute out of a time column
+select n:count i, hi:max price by 5 xbar time.minute from trade
+/ update with by writes each group's result onto its rows
+update avgPrice:avg price by sym from trade
+/ exec with by gives a dictionary; the virtual column i is the row number
+exec sum size by sym from trade
+select first i by sym from trade
+/ select[n] limits the rows, with an optional sort column
+select[3;>size] from trade
+/ delete removes columns, or rows with where
+t:([] g:\`a\`b\`a\`b; v:1 2 3 4)
+delete v from t
+delete from t where v>2
+/ with a symbol, delete changes the variable itself
+delete from \`t where g=\`b
+t
+`,
+  },
+  {
+    id: 'keyed-tables',
+    name: 'Keyed tables & timing',
+    code: `/ the key columns sit left of the | ; a lookup returns the value row as a dictionary
+kt:([k:\`a\`b\`c] v:1 2 3; w:10 20 30)
+kt\`b
+kt[\`a\`c]
+/ a missing key gives a row of nulls
+kt\`z
+first kt
+\`v xkey ([] k:\`a\`b; v:1 2)
+/ time parts of a value: hh mm ss, or minute second date
+t:09:30:15.250
+t.hh
+t.minute
+/ system commands: \\v lists variables, \\a tables, \\t times an expression in ms
+\\v
+\\a
+\\t sum til 100000
+`,
+  },
 ]
