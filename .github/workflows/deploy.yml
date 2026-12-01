@@ -1,5 +1,11 @@
 # Builds the q playground and publishes it to GitHub Pages.
 # One-time setup in the repository: Settings -> Pages -> Source: "GitHub Actions".
+#
+# Security notes for learners:
+#  - Every action is pinned to a full commit SHA (the comment shows the version). A tag like "v7" can be moved
+#    by whoever owns the action; a commit SHA cannot. Dependabot proposes updates (see .github/dependabot.yml).
+#  - The work is split in two jobs so the job that runs npm code (build) has read-only access,
+#    and only the small deploy job is allowed to publish.
 name: Deploy to GitHub Pages
 
 # When the workflow runs.
@@ -8,39 +14,34 @@ on:
     branches: [main] # every push to the main branch
   workflow_dispatch: # also lets you start it by hand from the Actions tab
 
-# The least access the workflow needs.
-permissions:
-  contents: read # read the repository code
-  pages: write # publish to GitHub Pages
-  id-token: write # prove to Pages that this deploy really comes from this workflow
-
 # Only one deploy at a time; a newer push waits for (and replaces) a queued one.
 concurrency:
   group: pages
   cancel-in-progress: false # never cancel a deploy that is already publishing
 
 jobs:
-  # One job does everything, so a failing test stops the deploy before anything is published.
-  deploy:
+  # Job 1: install, test and build. It can only read the repository, so a compromised package cannot publish anything.
+  build:
     runs-on: ubuntu-latest # a fresh Linux machine provided by GitHub
-    environment:
-      name: github-pages # the deployment target; GitHub shows its URL on the run page
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read # read the repository code, nothing else
     steps:
       # Download the repository code onto the machine.
       - name: Check out the code
-        uses: actions/checkout@v7
-
-      # Install Node.js (the latest LTS release) and cache npm downloads to make later runs faster.
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: lts/*
+          persist-credentials: false # do not leave the GitHub token on disk where later steps could read it
+
+      # Install Node.js (same major version as local development) and cache npm downloads to make later runs faster.
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
           cache: npm
 
-      # Install the exact package versions from package-lock.json.
+      # Install the exact package versions from package-lock.json, without running any package's install scripts.
       - name: Install packages
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       # Run all the tests; if any test fails the workflow stops here and nothing is published.
       - name: Run tests
@@ -54,17 +55,28 @@ jobs:
       - name: Build the site
         run: npm run build
 
-      # Let the later steps know the Pages settings of this repository.
-      - name: Configure Pages
-        uses: actions/configure-pages@v6
-
       # Package the dist/ folder so GitHub Pages can publish it.
       - name: Upload the site
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist
+
+  # Job 2: publish the packaged site. It runs no project code, and only starts if the build job succeeded.
+  deploy:
+    needs: build # wait for the build job; if it fails, nothing is published
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write # publish to GitHub Pages
+      id-token: write # prove to Pages that this deploy really comes from this workflow
+    environment:
+      name: github-pages # the deployment target; GitHub shows its URL on the run page
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # Let the later steps know the Pages settings of this repository.
+      - name: Configure Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
       # Publish the packaged site; the "id" lets the environment url above read its output.
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

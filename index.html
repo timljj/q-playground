@@ -4,6 +4,25 @@
     <meta charset="UTF-8" />
     <!-- viewport-fit=cover lets the page extend under the iPad's rounded corners; the CSS then pads for safe areas. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!--
+      Content-Security-Policy: the browser only loads things from the allowed sources below, so injected code cannot run.
+      GitHub Pages cannot send HTTP headers, so a <meta> tag is the only way to set it. (frame-ancestors, report-uri and
+      sandbox do nothing in a meta tag, so they are left out.)
+        default-src 'self'  - anything not listed below may only come from this site
+        script-src 'self'   - only our own script files; no inline scripts, no eval
+        style-src 'self'    - only our own CSS file (React's style={...} sets styles through the DOM, which is allowed)
+        img-src 'self'      - icons come from this site; the app uses no data: or blob: images
+        connect-src 'self'  - fetch/XHR only to this site (the app makes no network calls of its own)
+        object-src 'none'   - no plugins or <object>/<embed>
+        base-uri 'self'     - a <base> tag cannot redirect relative URLs elsewhere
+        form-action 'none'  - forms cannot submit anywhere
+        worker-src 'self'   - the service worker (offline support) must be our own file
+        manifest-src 'self' - the web app manifest must be our own file
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; worker-src 'self'; manifest-src 'self'"
+    />
     <!-- Colour of the browser / status bar when installed. -->
     <meta name="theme-color" content="#1d4ed8" />
     <!-- Lets iOS open the home-screen app full-screen, without Safari's address bar. -->

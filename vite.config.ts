@@ -13,6 +13,9 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate', // a new service worker installs and takes over by itself when a new version is deployed
+      // Do not set injectRegister: the default ('auto') already loads the registration from an external registerSW.js file
+      // (inline code would break the Content-Security-Policy), and setting it to 'script' silently turns off the
+      // skipWaiting/clientsClaim settings that make "autoUpdate" work. scripts/verify-pwa.mjs checks both.
       manifest: {
         name: 'q Playground', // full name shown on install prompts
         short_name: 'q Play', // short name under the home-screen icon

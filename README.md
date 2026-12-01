@@ -79,6 +79,14 @@ It works on desktop browsers and on iPad (Safari or Chrome), and can be installe
 | `jsdom` (v31) | A simulated browser for running UI tests outside a real browser |
 | `@testing-library/react` (v16), `@testing-library/user-event` (v14), `@testing-library/jest-dom` (v8) | Render components in tests, simulate typing and clicking, and give readable checks like "is in the document" |
 
+**Config files for tooling (not runtime packages):**
+
+| File | What it does |
+|---|---|
+| `.npmrc` | Sets `ignore-scripts=true`, so no dependency can run install scripts on your machine (your own `npm run` scripts still work) |
+| `.github/dependabot.yml` | Tells GitHub's Dependabot to open one weekly pull request for GitHub Actions updates and one for npm updates |
+| `package.json` `overrides` | Forces a patched `glob` (v14) inside `workbox-build`, a dependency of `vite-plugin-pwa`, to fix an `npm audit` warning |
+
 **External APIs:** none. The interpreter and the sample data are entirely local.
 
 ## Project structure
@@ -155,13 +163,28 @@ Then open `http://<your-computer's-local-IP>:5173` in Safari or Chrome on the iP
 ## Deployment
 
 The site deploys to **GitHub Pages**: `https://<your-username>.github.io/q-playground/`.
-The workflow is `.github/workflows/deploy.yml`. On every push to `main` (or when started by hand from the Actions tab) it runs `npm ci`, `npm test`, `npm run typecheck` and `npm run build`, then uploads `dist/` and deploys it with the official GitHub Pages actions. If any test fails, nothing is published.
+The workflow is `.github/workflows/deploy.yml`. On every push to `main` (or when started by hand from the Actions tab) it runs two jobs:
+
+1. **build** (read-only access): `npm ci --ignore-scripts`, `npm test`, `npm run typecheck` and `npm run build`, then uploads `dist/` as the Pages artifact.
+2. **deploy** (the only job allowed to publish): waits for `build` and deploys the artifact with the official GitHub Pages actions.
+
+If any test fails, nothing is published. Splitting the jobs means the code that installs and runs npm packages never holds the permission to publish.
 
 **One-time setup:** in the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**.
 
 ### Install on iPad
 
 Open the site, tap **Share → Add to Home Screen**. The app then opens full-screen and works offline.
+
+## Security
+
+- **No backend, no data collection.** The site is static files. It has no server, accounts, analytics or network calls of its own, so there is nothing to collect and nothing to leak.
+- **Your code stays in your browser, and q never becomes JavaScript.** The q interpreter lexes, parses and evaluates your script itself. It never calls `eval` or `new Function`, so a script cannot run arbitrary JavaScript.
+- **Content-Security-Policy (CSP).** `index.html` has a CSP `<meta>` tag that tells the browser to load scripts, styles, images and the service worker only from this site, and to block inline scripts, `eval`, plugins and form submissions. `base-uri 'self'` does not block `<base>` tags; it stops one from pointing the page's relative URLs at another site. GitHub Pages cannot send HTTP headers, so a meta tag is the only option; that is also why `frame-ancestors`, `report-uri` and `sandbox` are left out (browsers ignore them in a meta tag). `npm run verify:pwa` fails if the built page contains an inline script, which the policy would block.
+- **GitHub Actions are pinned to commit SHAs.** A tag such as `v7` can be moved by the action's owner; a full commit SHA cannot. The version is kept in a comment, and Dependabot proposes updates weekly.
+- **Dependency install scripts are blocked** by `.npmrc` (`ignore-scripts=true`) and by `npm ci --ignore-scripts` in the workflow. Everything builds and tests without them.
+- **Shared storage on github.io.** Pages sites under the same `github.io` account share one origin, so your autosaved script lives in `localStorage` that your other project sites can also read. Do not put secrets in the editor. The saved script is only ever put back into the editor; it is never run automatically.
+- **`npm audit`:** 0 vulnerabilities as of 2026-12-02 (run `npm audit` to check). It first reported 4 moderate warnings (`glob` and `minimatch`, pulled in by `workbox-build` through `vite-plugin-pwa`). The `overrides` entry in `package.json` swaps in the patched `glob` v14; the build, tests and PWA check all pass with it. Remove the override once `workbox-build` depends on a patched `glob` itself.
 
 ## Differences from real q
 

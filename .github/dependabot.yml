@@ -1,0 +1,22 @@
+# Dependabot opens pull requests when newer versions of our dependencies exist.
+# Because actions are pinned to commit SHAs, Dependabot is how they get updated (it also updates the version comment).
+version: 2
+updates:
+  # Keep the actions used in .github/workflows/ up to date.
+  - package-ecosystem: github-actions
+    directory: / # Dependabot looks in .github/workflows/ from the repository root
+    schedule:
+      interval: weekly # check once a week
+    groups:
+      actions: # bundle all action updates into a single pull request
+        patterns: ["*"]
+
+  # Keep the npm packages listed in package.json / package-lock.json up to date.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm-packages: # one weekly pull request for the minor and patch updates, to keep the review count low
+        patterns: ["*"]
+        update-types: ["minor", "patch"] # a major (possibly breaking) update is left out of the group and arrives as its own pull request
